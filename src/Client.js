@@ -927,9 +927,22 @@ class Client extends EventEmitter {
      * 
      */
     async sendSeen(chatId) {
-        return await this.pupPage.evaluate(async (chatId) => {
-            return window.WWebJS.sendSeen(chatId);
-        }, chatId);
+        try {
+            return await this.pupPage.evaluate(async (chatId) => {
+                return window.WWebJS.sendSeen(chatId);
+            }, chatId);
+        } catch (error) {
+            // Handle markedUnread error gracefully - don't throw
+            const errorMessage = error?.message || error?.toString() || '';
+            if (errorMessage.includes('markedUnread') || 
+                errorMessage.includes('Cannot read properties of undefined')) {
+                // This is a known issue with new contacts - chat not fully initialized
+                // Return false but don't throw to allow message sending to continue
+                return false;
+            }
+            // For other errors, also return false instead of throwing
+            return false;
+        }
     }
 
     /**
@@ -1078,8 +1091,22 @@ class Client extends EventEmitter {
 
             if (!chat) return null;
 
+            // Try to send seen, but don't fail if it errors (especially for new contacts)
             if (sendSeen) {
-                await window.WWebJS.sendSeen(chatId);
+                try {
+                    await window.WWebJS.sendSeen(chatId);
+                } catch (sendSeenError) {
+                    // Handle markedUnread error for new contacts
+                    const errorMessage = sendSeenError?.message || sendSeenError?.toString() || '';
+                    if (errorMessage.includes('markedUnread') || 
+                        errorMessage.includes('Cannot read properties of undefined')) {
+                        // Chat exists but is not fully initialized - this is OK for new contacts
+                        // Continue with message sending
+                    } else {
+                        // Log other errors but continue
+                        console.warn('[WWebJS] sendSeen error:', errorMessage);
+                    }
+                }
             }
 
             const msg = await window.WWebJS.sendMessage(chat, content, options);

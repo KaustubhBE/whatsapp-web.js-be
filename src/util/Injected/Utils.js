@@ -10,14 +10,43 @@ exports.LoadUtils = () => {
     };
 
     window.WWebJS.sendSeen = async (chatId) => {
-        const chat = await window.WWebJS.getChat(chatId, { getAsModel: false });
-        if (chat) {
-            window.Store.WAWebStreamModel.Stream.markAvailable();
-            await window.Store.SendSeen.sendSeen(chat);
-            window.Store.WAWebStreamModel.Stream.markUnavailable();
-            return true;
+        try {
+            const chat = await window.WWebJS.getChat(chatId, { getAsModel: false });
+            if (chat) {
+                window.Store.WAWebStreamModel.Stream.markAvailable();
+                try {
+                    await window.Store.SendSeen.sendSeen(chat);
+                } catch (sendSeenError) {
+                    // Handle markedUnread error for new contacts
+                    // This error occurs when the chat is not fully initialized yet
+                    const errorMessage = sendSeenError?.message || sendSeenError?.toString() || '';
+                    if (errorMessage.includes('markedUnread') || 
+                        errorMessage.includes('Cannot read properties of undefined')) {
+                        // Chat exists but is not fully initialized - this is OK for new contacts
+                        // The message will still be sent successfully
+                        console.warn('[WWebJS] sendSeen failed for new contact (markedUnread error) - message was likely sent successfully');
+                    } else {
+                        // Re-throw if it's a different error
+                        throw sendSeenError;
+                    }
+                }
+                window.Store.WAWebStreamModel.Stream.markUnavailable();
+                return true;
+            }
+            return false;
+        } catch (error) {
+            // If getChat fails or any other error occurs, log and return false
+            // Don't throw - allow message sending to continue
+            const errorMessage = error?.message || error?.toString() || '';
+            if (errorMessage.includes('markedUnread') || 
+                errorMessage.includes('Cannot read properties of undefined')) {
+                console.warn('[WWebJS] sendSeen failed (markedUnread error) - message was likely sent successfully');
+                return false; // Return false but don't throw
+            }
+            // For other errors, also return false instead of throwing
+            console.warn('[WWebJS] sendSeen failed:', errorMessage);
+            return false;
         }
-        return false;
     };
 
     window.WWebJS.sendMessage = async (chat, content, options = {}) => {
